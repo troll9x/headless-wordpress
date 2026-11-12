@@ -8,6 +8,7 @@ import './chuyen-ngon-ngu.css';
 
 const pairs: Record<string, string> = {
   '/': '/en',
+  '/gioi-thieu': '/en/introduction',
   '/su-mang-muc-tieu-chien-luoc': '/en/mission-goals-strategy',
   '/co-cau-to-chuc': '/en/organizational-structure',
   '/tim-kiem': '/en/search',
