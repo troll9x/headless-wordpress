@@ -44,6 +44,30 @@ function tlu_document_type_labels() {
     ];
 }
 
+// Create the legacy choices once, beneath the existing top-level document groups.
+add_action('admin_init', function () {
+    if (get_option('tlu_document_type_schema') === '1') return;
+    $taxonomy = get_taxonomy('loai-tai-lieu');
+    if (!$taxonomy || !current_user_can($taxonomy->cap->manage_terms)) return;
+
+    $groups = [
+        'van-ban-cua-dang' => ['Hiến pháp, Luật, Nghị quyết'],
+        'van-ban-nha-nuoc' => [
+            'Công văn', 'Luật', 'Hiến pháp', 'Pháp lệnh, Sắc lệnh', 'Nghị quyết',
+            'Nghị định', 'Quyết định', 'Thông tư, Thông tư liên tịch', 'Văn bản khác', 'Thông báo',
+        ],
+    ];
+    foreach ($groups as $slug => $names) {
+        $parent = get_term_by('slug', $slug, 'loai-tai-lieu');
+        if (!$parent) return;
+        foreach ($names as $name) {
+            if (term_exists($name, 'loai-tai-lieu', (int) $parent->term_id)) continue;
+            if (is_wp_error(wp_insert_term($name, 'loai-tai-lieu', ['parent' => (int) $parent->term_id]))) return;
+        }
+    }
+    update_option('tlu_document_type_schema', '1', false);
+});
+
 function tlu_document_sector_choices($category) {
     $rules = tlu_document_sector_rules();
     if (empty($rules[$category])) return [];
@@ -83,6 +107,16 @@ function tlu_document_type_for_terms($term_ids) {
     return count($types) === 1 ? (string) key($types) : '';
 }
 
+function tlu_document_subtype_terms($parent_id) {
+    return get_terms([
+        'taxonomy' => 'loai-tai-lieu',
+        'child_of' => (int) $parent_id,
+        'hide_empty' => false,
+        'orderby' => 'name',
+        'order' => 'ASC',
+    ]);
+}
+
 add_action('init', function () {
     register_taxonomy('linh-vuc-tai-lieu', ['tai-lieu'], [
         'labels' => [
@@ -105,6 +139,11 @@ add_action('init', function () {
 add_filter('acf/load_field/name=hieu_luc', function ($field) {
     $field['choices']['chuacohieuluc'] = 'Chưa có hiệu lực';
     return $field;
+});
+
+add_filter('acf/prepare_field/key=field_6ad81c9cdea39', function ($field) {
+    $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+    return $screen && $screen->base === 'post' && $screen->post_type === 'tai-lieu' ? false : $field;
 });
 
 // Add missing choices once. Existing terms and document assignments are preserved.
@@ -136,6 +175,37 @@ function tlu_document_library_field($name, $post_id) {
     return $value !== null && $value !== false ? $value : get_post_meta($post_id, $name, true);
 }
 
+function tlu_document_effect_date_iso($value) {
+    if (!is_string($value)) return '';
+    $value = trim($value);
+    if (preg_match('/^(\d{4})-([0-9]{2})-([0-9]{2})(?:[T ].*)?$/D', $value, $parts)
+        || preg_match('/^(\d{4})(\d{2})(\d{2})$/D', $value, $parts)) {
+        [, $year, $month, $day] = $parts;
+    } elseif (preg_match('~^(\d{2})/(\d{2})/(\d{4})$~D', $value, $parts)) {
+        [, $day, $month, $year] = $parts;
+    } else {
+        return '';
+    }
+    return checkdate((int) $month, (int) $day, (int) $year) ? "$year-$month-$day" : '';
+}
+
+function tlu_document_effect_date($post_id) {
+    if (metadata_exists('post', $post_id, '_tlu_document_effect_date')) {
+        return tlu_document_effect_date_iso(get_post_meta($post_id, '_tlu_document_effect_date', true));
+    }
+    foreach (['ngay_co_hieu_luc', 'ngay_hieu_luc', '_web18_effect_date'] as $key) {
+        $date = tlu_document_effect_date_iso(get_post_meta($post_id, $key, true));
+        if ($date !== '') return $date;
+    }
+    return '';
+}
+
+function tlu_document_effect_status($saved_status, $effective_date, $today) {
+    // An explicit expiration takes priority over the start date.
+    if ($saved_status === 'hethieuluc' || $effective_date === '') return $saved_status;
+    return $effective_date > $today ? 'chuacohieuluc' : 'conhieuluc';
+}
+
 function tlu_document_library_row($post) {
     $id = $post->ID;
     $files = [];
@@ -151,6 +221,9 @@ function tlu_document_library_row($post) {
         }
     }
     $date = (string) tlu_document_library_field('ngay_ban_hanh', $id);
+    $effective_date = tlu_document_effect_date($id);
+    $saved_status = sanitize_key((string) tlu_document_library_field('hieu_luc', $id));
+    $today = (new DateTimeImmutable('today', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
     $sectors = wp_get_post_terms($id, 'linh-vuc-tai-lieu', ['fields' => 'all']);
     return [
         'id' => $id,
@@ -158,7 +231,8 @@ function tlu_document_library_row($post) {
         'title' => get_the_title($id),
         'symbol' => sanitize_text_field((string) tlu_document_library_field('ky_hieu', $id)),
         'issued_date' => $date,
-        'effect_status' => sanitize_key((string) tlu_document_library_field('hieu_luc', $id)),
+        'effective_date' => $effective_date,
+        'effect_status' => tlu_document_effect_status($saved_status, $effective_date, $today),
         'sectors' => is_wp_error($sectors) ? [] : array_map(function ($term) {
             return ['id' => $term->term_id, 'slug' => $term->slug, 'name' => html_entity_decode($term->name, ENT_QUOTES | ENT_HTML5, 'UTF-8')];
         }, $sectors),
@@ -194,9 +268,24 @@ add_action('rest_api_init', function () {
             }
             $category_term = get_term_by('slug', $category, 'loai-tai-lieu');
             if (!$category_term) return new WP_Error('document_category_missing', 'Document category not found.', ['status' => 404]);
+            $subtypes = tlu_document_subtype_terms($category_term->term_id);
+            if (is_wp_error($subtypes)) return $subtypes;
+
+            $requested_type = $request->get_param('document_type');
+            $filter_term_id = (int) $category_term->term_id;
+            $include_children = true;
+            if ($requested_type !== null && $requested_type !== '') {
+                $slug = is_string($requested_type) ? sanitize_title($requested_type) : '';
+                $subtypes_by_slug = array_column($subtypes, null, 'slug');
+                if (!isset($subtypes_by_slug[$slug])) {
+                    return new WP_Error('document_type_invalid', 'Loại văn bản không thuộc nhóm đã chọn.', ['status' => 400]);
+                }
+                $filter_term_id = (int) $subtypes_by_slug[$slug]->term_id;
+                $include_children = false;
+            }
             $tax_query = [[
                 'taxonomy' => 'loai-tai-lieu', 'field' => 'term_id',
-                'terms' => [(int) $category_term->term_id], 'include_children' => true,
+                'terms' => [$filter_term_id], 'include_children' => $include_children,
             ]];
             if ($sector) $tax_query[] = [
                 'taxonomy' => 'linh-vuc-tai-lieu', 'field' => 'slug', 'terms' => [$sector], 'include_children' => false,
@@ -242,6 +331,13 @@ add_action('rest_api_init', function () {
                 'per_page' => $per_page,
                 'pages' => (int) $posts->max_num_pages,
                 'sectors' => tlu_document_sector_choices($category),
+                'document_types' => array_map(function ($term) {
+                    return [
+                        'id' => (int) $term->term_id,
+                        'slug' => $term->slug,
+                        'name' => html_entity_decode($term->name, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    ];
+                }, $subtypes),
             ]);
         },
     ]);
@@ -297,20 +393,58 @@ add_action('admin_menu', function () {
     });
 });
 
+// Use the classic edit form for the shared type and sector save.
+add_filter('use_block_editor_for_post_type', function ($enabled, $post_type) {
+    return $post_type === 'tai-lieu' ? false : $enabled;
+}, 10, 2);
+
 add_action('add_meta_boxes_tai-lieu', function () {
     remove_meta_box('linh-vuc-tai-lieudiv', 'tai-lieu', 'side');
     remove_meta_box('tagsdiv-linh-vuc-tai-lieu', 'tai-lieu', 'side');
-    add_meta_box('tlu-document-sector-picker', 'Lĩnh vực theo loại văn bản', function ($post) {
+    $taxonomy = get_taxonomy('loai-tai-lieu');
+    if ($taxonomy && current_user_can($taxonomy->cap->assign_terms)) {
+        remove_meta_box('loai-tai-lieudiv', 'tai-lieu', 'side');
+        remove_meta_box('tagsdiv-loai-tai-lieu', 'tai-lieu', 'side');
+    }
+    add_meta_box('tlu-document-sector-picker', 'Phân loại và hiệu lực', function ($post) use ($taxonomy) {
         wp_nonce_field('tlu_document_sectors_save', 'tlu_document_sectors_nonce');
+        $effective_date = tlu_document_effect_date($post->ID);
+        $expired = get_post_meta($post->ID, 'hieu_luc', true) === 'hethieuluc';
+        echo '<p><label for="tlu-document-effect-date"><strong>Ngày có hiệu lực</strong></label></p>';
+        echo '<input type="date" class="widefat" id="tlu-document-effect-date" name="tlu_document_effect_date" value="' . esc_attr($effective_date) . '">';
+        echo '<p><label><input type="checkbox" name="tlu_document_expired" value="1"' . checked($expired, true, false) . '> Đánh dấu hết hiệu lực</label></p>';
+        echo '<p class="description">Nếu bỏ tích, website tính hiệu lực theo ngày. Khi bỏ tích một văn bản đã hết hiệu lực, hãy nhập ngày để website tính lại trạng thái.</p>';
         $types = wp_get_post_terms($post->ID, 'loai-tai-lieu', ['fields' => 'ids']);
         $type = is_wp_error($types) ? '' : tlu_document_type_for_terms($types);
+        if ($taxonomy && current_user_can($taxonomy->cap->assign_terms)) {
+            $options = [];
+            foreach (tlu_document_type_labels() as $slug => $label) {
+                $root = get_term_by('slug', $slug, 'loai-tai-lieu');
+                if (!$root) continue;
+                $options[] = $root;
+                $children = tlu_document_subtype_terms($root->term_id);
+                if (!is_wp_error($children)) $options = array_merge($options, $children);
+            }
+            $assigned = is_wp_error($types) ? [] : array_map('intval', $types);
+            $assigned_options = array_values(array_intersect($assigned, array_map('intval', array_column($options, 'term_id'))));
+            $selected_type = count($assigned_options) === 1 ? $assigned_options[0] : 0;
+            echo '<p><label for="tlu-document-type-picker"><strong>Loại văn bản</strong></label></p>';
+            echo '<select class="widefat" id="tlu-document-type-picker" name="tlu_document_type_id" data-group="' . esc_attr($type) . '">';
+            echo '<option value="">Chọn loại văn bản</option>';
+            foreach ($options as $option) {
+                $group = tlu_document_type_for_terms([$option->term_id]);
+                $prefix = $option->slug === $group ? '' : '— ';
+                echo '<option value="' . esc_attr($option->term_id) . '" data-group="' . esc_attr($group) . '"' . selected($selected_type, $option->term_id, false) . '>' . esc_html($prefix . $option->name) . '</option>';
+            }
+            echo '</select><input type="hidden" name="tlu_document_type_touched" id="tlu-document-type-touched" value="0">';
+        }
         $current = wp_get_post_terms($post->ID, 'linh-vuc-tai-lieu');
         $current = is_wp_error($current) ? [] : $current;
         $selected = array_map(function ($term) { return (int) $term->term_id; }, $current);
         $allowed = array_column(tlu_document_sector_choices($type), 'id');
         $legacy = array_filter($current, function ($term) use ($allowed) { return !in_array((int) $term->term_id, $allowed, true); });
         echo '<input type="hidden" name="tlu_document_sectors_touched" id="tlu-document-sectors-touched" value="0">';
-        echo '<p id="tlu-document-sector-help"></p><div id="tlu-document-sector-options" data-selected="' . esc_attr(wp_json_encode($selected)) . '"></div>';
+        echo '<p><strong>Lĩnh vực văn bản</strong></p><p id="tlu-document-sector-help"></p><div id="tlu-document-sector-options" data-group="' . esc_attr($type) . '" data-selected="' . esc_attr(wp_json_encode($selected)) . '"></div>';
         if ($legacy) {
             echo '<p class="description">Lĩnh vực cũ chưa thuộc bộ lọc của loại này: ' . esc_html(implode(', ', array_map(function ($term) { return $term->name; }, $legacy))) . '. Dữ liệu cũ được giữ cho đến khi bạn thay đổi loại hoặc chọn lại lĩnh vực.</p>';
         }
@@ -320,16 +454,46 @@ add_action('add_meta_boxes_tai-lieu', function () {
 add_action('save_post_tai-lieu', function ($post_id) {
     if (empty($_POST['tlu_document_sectors_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['tlu_document_sectors_nonce'])), 'tlu_document_sectors_save')) return;
     if (!current_user_can('edit_post', $post_id) || wp_is_post_revision($post_id) || (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)) return;
-    if (($_POST['tlu_document_sectors_touched'] ?? '') !== '1') return;
+    if (isset($_POST['tlu_document_effect_date']) && is_string($_POST['tlu_document_effect_date'])) {
+        $submitted_date = wp_unslash($_POST['tlu_document_effect_date']);
+        $date = tlu_document_effect_date_iso($submitted_date);
+        // Persist only deliberate changes so an imported date remains the fallback.
+        if (($submitted_date === '' || $date === $submitted_date) && $date !== tlu_document_effect_date($post_id)) {
+            update_post_meta($post_id, '_tlu_document_effect_date', $date);
+        }
+        $saved_status = (string) get_post_meta($post_id, 'hieu_luc', true);
+        $mark_expired = ($_POST['tlu_document_expired'] ?? '') === '1';
+        if ($mark_expired !== ($saved_status === 'hethieuluc')) {
+            $status = $mark_expired ? 'hethieuluc' : 'chuacohieuluc';
+            if (function_exists('update_field')) {
+                update_field('field_6ad81c9cdea39', $status, $post_id);
+            } else {
+                update_post_meta($post_id, 'hieu_luc', $status);
+            }
+        }
+    }
+    $type_changed = ($_POST['tlu_document_type_touched'] ?? '') === '1';
+    $sector_changed = ($_POST['tlu_document_sectors_touched'] ?? '') === '1';
+    if (!$type_changed && !$sector_changed) return;
     $types = wp_get_post_terms($post_id, 'loai-tai-lieu', ['fields' => 'ids']);
     $type = is_wp_error($types) ? '' : tlu_document_type_for_terms($types);
+    $new_type = $type;
+    $type_id = 0;
+    if ($type_changed) {
+        $taxonomy = get_taxonomy('loai-tai-lieu');
+        if (!$taxonomy || !current_user_can($taxonomy->cap->assign_terms)) return;
+        $type_id = absint($_POST['tlu_document_type_id'] ?? 0);
+        $new_type = tlu_document_type_for_terms([$type_id]);
+    }
+    $save_sectors = $sector_changed || $new_type !== $type;
     $selected = array_values(array_unique(array_map('absint', (array) ($_POST['tlu_document_sector_ids'] ?? []))));
-    $allowed = array_column(tlu_document_sector_choices($type), 'id');
-    if (!$type || array_diff($selected, $allowed)) {
+    $allowed = array_column(tlu_document_sector_choices($new_type), 'id');
+    if (!$new_type || ($save_sectors && array_diff($selected, $allowed))) {
         add_filter('redirect_post_location', function ($url) { return add_query_arg('tlu_sector_error', '1', $url); });
         return;
     }
-    wp_set_object_terms($post_id, $selected, 'linh-vuc-tai-lieu', false);
+    if ($type_changed && is_wp_error(wp_set_object_terms($post_id, [$type_id], 'loai-tai-lieu', false))) return;
+    if ($save_sectors) wp_set_object_terms($post_id, $selected, 'linh-vuc-tai-lieu', false);
 }, 100);
 
 add_action('admin_notices', function () {
@@ -379,11 +543,8 @@ add_action('admin_enqueue_scripts', function () {
     if (!$screen || $screen->post_type !== 'tai-lieu' || !in_array($screen->base, ['post', 'edit'], true)) return;
     $choices = [];
     foreach (tlu_document_sector_rules() as $type => $_) $choices[$type] = tlu_document_sector_choices($type);
-    $terms = get_terms(['taxonomy' => 'loai-tai-lieu', 'hide_empty' => false]);
-    $type_by_id = [];
-    if (!is_wp_error($terms)) foreach ($terms as $term) $type_by_id[$term->term_id] = tlu_document_type_for_terms([$term->term_id]);
     wp_enqueue_script('jquery-core');
-    $config = wp_json_encode(['choices' => $choices, 'typeById' => $type_by_id]);
+    $config = wp_json_encode(['choices' => $choices]);
     $script = '(function(config) {
   function init() {
     const typeFilter = document.getElementById(\'tlu-doc-type\');
@@ -402,25 +563,29 @@ add_action('admin_enqueue_scripts', function () {
     if (!box) return;
     const touched = document.getElementById(\'tlu-document-sectors-touched\');
     const help = document.getElementById(\'tlu-document-sector-help\');
-    const typeInputs = Array.from(document.querySelectorAll(\'input[name="tax_input[loai-tai-lieu][]"]\'));
-    const initialSelection = JSON.parse(box.dataset.selected || \'[]\');
-    function render(initial) {
-      const selected = initial ? initialSelection : Array.from(box.querySelectorAll(\'input:checked\')).map(input => Number(input.value));
-      const types = [...new Set(typeInputs.filter(input => input.checked).map(input => config.typeById[input.value]).filter(Boolean))];
-      const type = types.length === 1 ? types[0] : \'\';
+    const typePicker = document.getElementById(\'tlu-document-type-picker\');
+    const typeTouched = document.getElementById(\'tlu-document-type-touched\');
+    const initialType = typePicker?.value;
+    let selected = JSON.parse(box.dataset.selected || \'[]\');
+    function render(type) {
       const choices = config.choices[type] || [];
-      help.textContent = !type ? \'Chọn đúng một loại trong ô Loại tài liệu trước khi chọn lĩnh vực.\' : type === \'van-ban-cua-dang\' ? \'Văn bản của Đảng không phân chia lĩnh vực.\' : \'Chỉ hiển thị lĩnh vực thuộc loại văn bản đang chọn.\';
+      help.textContent = !type ? \'Chọn loại văn bản để xem lĩnh vực.\' : type === \'van-ban-cua-dang\' ? \'Văn bản của Đảng không phân chia lĩnh vực.\' : \'Chỉ hiển thị lĩnh vực thuộc loại văn bản đang chọn.\';
       box.replaceChildren();
       choices.forEach(item => {
         const label = document.createElement(\'label\'); label.style.display = \'block\'; label.style.marginBottom = \'8px\';
         const input = document.createElement(\'input\'); input.type = \'checkbox\'; input.name = \'tlu_document_sector_ids[]\'; input.value = String(item.id); input.checked = selected.includes(item.id);
-        input.addEventListener(\'change\', () => { touched.value = \'1\'; });
+        input.addEventListener(\'change\', () => {
+          selected = input.checked ? [...selected, item.id] : selected.filter(id => id !== item.id);
+          touched.value = \'1\';
+        });
         label.append(input, document.createTextNode(\' \' + item.name)); box.append(label);
       });
-      if (!initial) touched.value = \'1\';
     }
-    typeInputs.forEach(input => input.addEventListener(\'change\', () => render(false)));
-    render(true);
+    typePicker?.addEventListener(\'change\', () => {
+      typeTouched.value = typePicker.value === initialType ? \'0\' : \'1\';
+      render(typePicker.selectedOptions[0]?.dataset.group || \'\');
+    });
+    render(box.dataset.group);
   }
   if (document.readyState === \'loading\') document.addEventListener(\'DOMContentLoaded\', init); else init();
 })(TLU_DOCUMENT_SECTOR_CONFIG);';

@@ -685,6 +685,18 @@ async function getLegacyDocumentFileFromArchive(title: string): Promise<string |
   }
 }
 
+async function getDocumentLibraryEffectStatus(slug: string): Promise<string> {
+  const url = buildWordPressRestUrl(WP_API_URL, `/headless/v1/document-library/item/${encodeURIComponent(slug)}`);
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return '';
+    const item = await response.json() as { effect_status?: string };
+    return item.effect_status ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** Detail contract for the former single-tai-lieu.php template, with a core REST fallback. */
 export async function getDocumentDetails(
   slug: string,
@@ -703,19 +715,7 @@ export async function getDocumentDetails(
     });
     if (response.ok) {
       const details = await response.json() as DocumentDetailsData;
-      if (!details.effect_status) {
-        try {
-          const itemUrl = buildWordPressRestUrl(WP_API_URL, `/headless/v1/document-library/item/${encodeURIComponent(slug)}`);
-          const item = await wpFetchUrl<{ effect_status?: string }>(itemUrl.toString(), {
-            revalidate: REVALIDATE_POSTS,
-            tags: [CACHE_TAGS.POSTS, `document-library-item-${slug}`],
-            timeoutMs: 5_000,
-          });
-          details.effect_status = item.effect_status || '';
-        } catch {
-          // The document itself remains available if the optional status API fails.
-        }
-      }
+      details.effect_status = await getDocumentLibraryEffectStatus(slug) || details.effect_status;
       return details;
     }
   } catch {
@@ -762,7 +762,7 @@ export async function getDocumentDetails(
     translations: {},
     banner: null,
     documents: rows,
-    effect_status: getDocumentAcfText(document, 'hieu_luc'),
+    effect_status: await getDocumentLibraryEffectStatus(slug) || getDocumentAcfText(document, 'hieu_luc'),
     document_count: rows.length,
     redirect: { required: rows.length === 1, url: rows.length === 1 ? rows[0].file.url : '', status: rows.length === 1 ? 302 : null },
   };

@@ -10,12 +10,15 @@ const tabs = [
   { slug: 'bieu-mau', label: 'Biểu mẫu' },
 ];
 
+const filterFieldClass = 'mt-2 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-3 font-normal text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200';
+
 export interface LibraryRow {
   id: number;
   slug: string;
   title: string;
   symbol: string;
   issued_date: string;
+  effective_date?: string;
   effect_status: string;
   sectors: { id: number; slug: string; name: string }[];
   files: { url: string; title: string }[];
@@ -28,6 +31,7 @@ export interface LibraryData {
   page: number;
   pages: number;
   sectors: { id: number; slug: string; name: string; count: number }[];
+  document_types?: { id: number; slug: string; name: string }[];
 }
 
 function status(value: string) {
@@ -39,6 +43,7 @@ function status(value: string) {
 
 function displayDate(value: string) {
   if (/^\d{8}$/.test(value)) return `${value.slice(6, 8)}/${value.slice(4, 6)}/${value.slice(0, 4)}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
   return value || '—';
 }
 
@@ -50,12 +55,14 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
   const tabBar = useRef<HTMLElement>(null);
   const [data, setData] = useState(initial);
   const [sector, setSector] = useState('');
+  const [documentType, setDocumentType] = useState('');
   const [keyword, setKeyword] = useState('');
   const [debounced, setDebounced] = useState('');
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const documentTypes = data.document_types ?? [];
 
   useEffect(() => {
     const bar = tabBar.current;
@@ -74,6 +81,7 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
     const controller = new AbortController();
     const params = new URLSearchParams({ category, page: String(page) });
     if (sector) params.set('sector', sector);
+    if (documentType) params.set('document_type', documentType);
     if (debounced) params.set('q', debounced);
     Promise.resolve().then(() => {
       if (controller.signal.aborted) return null;
@@ -86,18 +94,18 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
         if (!response.ok) throw new Error('Request failed');
         return response.json() as Promise<LibraryData>;
       })
-      .then(result => { if (result) setData(result); })
+      .then(result => { if (result && !controller.signal.aborted) setData(result); })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, sector, debounced, page, retry]);
+  }, [category, sector, documentType, debounced, page, retry]);
 
   return <main className="min-h-screen bg-slate-50 py-8 sm:py-12">
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div className="mb-7">
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Thư viện tài liệu</p>
         <h1 className="mt-2 text-3xl font-bold text-slate-900 sm:text-4xl">Văn bản & tài liệu</h1>
-        <p className="mt-3 max-w-2xl text-slate-600">Tra cứu văn bản theo nhóm, lĩnh vực hoặc từ khóa. Chọn tên văn bản để xem chi tiết và tệp đính kèm.</p>
+        <p className="mt-3 max-w-2xl text-slate-600">Tra cứu văn bản theo nhóm, loại, lĩnh vực hoặc từ khóa. Chọn tên văn bản để xem chi tiết và tệp đính kèm.</p>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -109,15 +117,22 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
           </Link>)}
         </nav>
 
-        <div className="grid gap-4 border-b border-slate-200 bg-white p-4 sm:grid-cols-[minmax(210px,1fr)_minmax(260px,2fr)] sm:p-6">
-          <label className="block text-sm font-semibold text-slate-700">Chọn lĩnh vực
+        <div className={`grid gap-4 border-b border-slate-200 bg-white p-4 sm:grid-cols-2 sm:p-6 ${documentTypes.length ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]' : ''}`}>
+          <label className="block min-w-0 text-sm font-semibold text-slate-700">Chọn lĩnh vực
             <select value={sector} onChange={event => { setSector(event.target.value); setPage(1); }}
-              className="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-3 font-normal text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200">
+              className={filterFieldClass}>
               <option value="">Tất cả lĩnh vực</option>
               {data.sectors.map(item => <option key={item.id} value={item.slug}>{item.name}</option>)}
             </select>
           </label>
-          <label className="block text-sm font-semibold text-slate-700">Tìm theo từ khóa hoặc ký hiệu
+          {documentTypes.length > 0 && <label className="block min-w-0 text-sm font-semibold text-slate-700">Chọn loại
+            <select value={documentType} onChange={event => { setDocumentType(event.target.value); setPage(1); }}
+              className={filterFieldClass}>
+              <option value="">Tất cả loại</option>
+              {documentTypes.map(item => <option key={item.id} value={item.slug}>{item.name}</option>)}
+            </select>
+          </label>}
+          <label className={`block min-w-0 text-sm font-semibold text-slate-700 ${documentTypes.length ? 'sm:col-span-2 lg:col-span-1' : ''}`}>Tìm theo từ khóa hoặc ký hiệu
             <input type="search" value={keyword} onChange={event => { setKeyword(event.target.value); setPage(1); }}
               placeholder="Nhập tên văn bản hoặc ký hiệu…"
               className="mt-2 block w-full rounded-lg border border-slate-300 px-4 py-3 font-normal text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200" />
@@ -141,7 +156,10 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
                 <td className="px-5 py-5 text-slate-600">{displayDate(row.issued_date)}</td>
                 <td className="px-5 py-5"><Link href={detailHref(row.detail_url)} className="font-medium leading-relaxed text-slate-900 hover:text-blue-800 hover:underline">{row.title}</Link>
                   {row.sectors.length > 0 && <div className="mt-2 text-xs text-slate-500">{row.sectors.map(item => item.name).join(', ')}</div>}</td>
-                <td className="px-5 py-5">{status(row.effect_status) && <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span>}</td>
+                <td className="px-5 py-5">
+                  {status(row.effect_status) && <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span>}
+                  {row.effective_date && <p className="mt-2 text-xs text-slate-500">Từ {displayDate(row.effective_date)}</p>}
+                </td>
                 <td className="px-5 py-5">{row.files.length ? <a href={row.files[0].url} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 hover:underline" aria-label={`Tải tệp: ${row.title}`}>Tải xuống</a> : '—'}</td>
               </tr>)}
             </tbody>
@@ -154,7 +172,10 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
             <h2 className="mt-2 font-semibold leading-snug text-slate-900"><Link href={detailHref(row.detail_url)}>{row.title}</Link></h2>
             {row.sectors.length > 0 && <p className="mt-2 text-xs text-slate-500">{row.sectors.map(item => item.name).join(', ')}</p>}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              {status(row.effect_status) ? <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span> : <span />}
+              <div>
+                {status(row.effect_status) && <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span>}
+                {row.effective_date && <p className="mt-2 text-xs text-slate-500">Từ {displayDate(row.effective_date)}</p>}
+              </div>
               {row.files.length > 0 && <a href={row.files[0].url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-blue-800 underline">Tải xuống</a>}
             </div>
           </article>)}
