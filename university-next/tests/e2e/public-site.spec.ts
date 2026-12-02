@@ -74,6 +74,27 @@ test('static mission pages and header navigation work', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
 });
 
+test('departments and centers render CMS content in both locales', async ({ page }) => {
+  const routes = [
+    { path: '/co-cau-to-chuc', tab: 'Các phòng – trung tâm' },
+    { path: '/en/organizational-structure', tab: 'Departments – Centers' },
+  ];
+
+  for (const { path, tab } of routes) {
+    expect((await page.goto(path, { waitUntil: 'domcontentloaded' }))?.status()).toBe(200);
+    const departmentTab = page.getByRole('tab', { name: tab, exact: true });
+    await expect(async () => {
+      await departmentTab.click();
+      await expect(departmentTab).toHaveAttribute('aria-selected', 'true', { timeout: 1_000 });
+    }).toPass({ timeout: 12_000 });
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.locator('.cms-organization-content h2').first()).toBeVisible();
+    await expect(panel.getByRole('listitem').first()).toBeVisible();
+    await expect(panel.locator('a[href^="mailto:"]').first()).toBeVisible();
+    await expect(panel).not.toContainText('[tab');
+  }
+});
+
 test('language switch on homepage reaches English and preserves correct document language', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.locator('label.lang-ios-texttoggle').click();
