@@ -18,7 +18,6 @@ export interface LibraryRow {
   title: string;
   symbol: string;
   issued_date: string;
-  effective_date?: string;
   effect_status: string;
   sectors: { id: number; slug: string; name: string }[];
   files: { url: string; title: string }[];
@@ -158,7 +157,6 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
                   {row.sectors.length > 0 && <div className="mt-2 text-xs text-slate-500">{row.sectors.map(item => item.name).join(', ')}</div>}</td>
                 <td className="px-5 py-5">
                   {status(row.effect_status) && <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span>}
-                  {row.effective_date && <p className="mt-2 text-xs text-slate-500">Từ {displayDate(row.effective_date)}</p>}
                 </td>
                 <td className="px-5 py-5">{row.files.length ? <a href={row.files[0].url} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 hover:underline" aria-label={`Tải tệp: ${row.title}`}>Tải xuống</a> : '—'}</td>
               </tr>)}
@@ -174,7 +172,6 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 {status(row.effect_status) && <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${status(row.effect_status)!.className}`}>{status(row.effect_status)!.text}</span>}
-                {row.effective_date && <p className="mt-2 text-xs text-slate-500">Từ {displayDate(row.effective_date)}</p>}
               </div>
               {row.files.length > 0 && <a href={row.files[0].url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-blue-800 underline">Tải xuống</a>}
             </div>

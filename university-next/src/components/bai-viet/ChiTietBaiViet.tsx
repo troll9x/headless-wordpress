@@ -24,7 +24,7 @@ import {
 } from '@/constants/duong-dan';
 import { formatDate, toISODate } from '@/lib/utils/date';
 import { stripHtml } from '@/lib/utils/html';
-import { prepareArticleToc } from '@/lib/wordpress/article-toc';
+import { addArticleHeadingAnchors } from '@/lib/wordpress/article-headings';
 import { recruitmentDetailStyles } from '@/styles/tlu-template-recipes';
 import type { Locale } from '@/types/ngon-ngu';
 import type {
@@ -234,7 +234,7 @@ export default function ChiTietBaiViet({
   const applicationUrl = getApplicationUrl(post);
   const homeHref = getHomePath(locale);
   const newsHref = getNewsPath(locale);
-  const articleContent = prepareArticleToc(
+  const articleHtml = addArticleHeadingAnchors(
     sanitizeCmsHtml(post.content.rendered, LEGACY_WP_SITE_URL),
     post.id,
   );
@@ -296,22 +296,6 @@ export default function ChiTietBaiViet({
           )}
 
           <section id="recruitment-content" className="mt-8 scroll-mt-36">
-            {articleContent.headings.length > 0 && (
-              <nav aria-label={isEn ? 'Table of contents' : 'Mục lục'} className="mb-8 rounded-lg border border-slate-200 bg-slate-50 p-5 sm:p-6">
-                <h2 className="mb-3 text-lg font-bold text-[#0118d8]">
-                  {isEn ? 'Table of contents' : 'Mục lục'}
-                </h2>
-                <ol className="max-h-80 space-y-2 overflow-y-auto text-sm leading-6 sm:text-base">
-                  {articleContent.headings.map((heading) => (
-                    <li key={heading.id} className={heading.level === 4 ? 'pl-8' : heading.level === 3 ? 'pl-4' : ''}>
-                      <a href={`#${encodeURIComponent(heading.id)}`} className="text-slate-700 transition-colors hover:text-[#0118d8] hover:underline">
-                        {heading.title}
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            )}
             <ArticleVoiceControls
               contentId="article-readable-content"
               locale={locale}
@@ -320,7 +304,7 @@ export default function ChiTietBaiViet({
             <div
               id="article-readable-content"
               className={`article-readable-content ${ARTICLE_BODY_CLASSES}`}
-              dangerouslySetInnerHTML={{ __html: articleContent.html }}
+              dangerouslySetInnerHTML={{ __html: articleHtml }}
             />
           </section>
 
