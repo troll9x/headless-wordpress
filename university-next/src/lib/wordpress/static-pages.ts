@@ -91,6 +91,12 @@ function extractShortcodeTabs(html: string, title?: string): string[] {
   return tabs;
 }
 
+function extractOrganizationPanel(html: string, ids: string[], title: string): string {
+  return extractFirstPanel(html, ids)
+    || extractShortcodeTabs(html, title)[0]?.replace(/^<\/p>\s*|\s*<p>$/gi, '')
+    || '';
+}
+
 function cleanCmsHtml(html: string, locale: Locale): string {
   let cleaned = html
     .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
@@ -170,17 +176,18 @@ export async function getOrganizationStaticSections(
     'tab_cac-khoa-trung-tam',
     'cac-khoa-trung-tam',
   ]);
-  const administrativeHtml = extractFirstPanel(
+  const administrativeHtml = extractOrganizationPanel(
     html,
     locale === 'en'
       ? ['tab_departments---centers']
       : ['tab_các-phòng---trung-tâm', 'tab_cac-phong---trung-tam'],
-  ) || extractShortcodeTabs(html, locale === 'en' ? 'Departments – Centers' : 'Các phòng – trung tâm')[0]
-    ?.replace(/^<\/p>\s*|\s*<p>$/gi, '') || '';
-  const scienceHtml = extractFirstPanel(html, [
-    'tab_cac_don_vi_khcn',
-    'tab_các_đơn_vị_khcn',
-  ]);
+    locale === 'en' ? 'Departments – Centers' : 'Các phòng – trung tâm',
+  );
+  const scienceHtml = extractOrganizationPanel(
+    html,
+    ['tab_cac_don_vi_khcn', 'tab_các_đơn_vị_khcn'],
+    locale === 'en' ? 'Science and Technology Units' : 'Các đơn vị KHCN',
+  );
 
   return {
     trainingHtml: cleanCmsHtml(trainingHtml, locale),
