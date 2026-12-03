@@ -150,6 +150,8 @@ export interface DocumentDetailsData {
   } | null;
   documents: DocumentFileRow[];
   document_count: number;
+  symbol?: string;
+  issued_date_display?: string;
   effect_status?: string;
   redirect: { required: boolean; url: string; status: number | null };
 }
@@ -685,15 +687,20 @@ async function getLegacyDocumentFileFromArchive(title: string): Promise<string |
   }
 }
 
-async function getDocumentLibraryEffectStatus(slug: string): Promise<string> {
+interface DocumentLibraryMetadata {
+  symbol?: string;
+  issued_date?: string;
+  effect_status?: string;
+}
+
+async function getDocumentLibraryMetadata(slug: string): Promise<DocumentLibraryMetadata> {
   const url = buildWordPressRestUrl(WP_API_URL, `/headless/v1/document-library/item/${encodeURIComponent(slug)}`);
   try {
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) return '';
-    const item = await response.json() as { effect_status?: string };
-    return item.effect_status ?? '';
+    if (!response.ok) return {};
+    return await response.json() as DocumentLibraryMetadata;
   } catch {
-    return '';
+    return {};
   }
 }
 
@@ -715,8 +722,13 @@ export async function getDocumentDetails(
     });
     if (response.ok) {
       const details = await response.json() as DocumentDetailsData;
-      details.effect_status = await getDocumentLibraryEffectStatus(slug) || details.effect_status;
-      return details;
+      const library = await getDocumentLibraryMetadata(slug);
+      return {
+        ...details,
+        symbol: library.symbol || details.symbol,
+        issued_date_display: library.issued_date || details.issued_date_display,
+        effect_status: library.effect_status || details.effect_status,
+      };
     }
   } catch {
     // Continue with the core REST fallback below.
@@ -730,6 +742,7 @@ export async function getDocumentDetails(
   const source = documents[0];
   if (!source) return null;
   const document = await enrichDocumentWithAcf(source, locale);
+  const library = await getDocumentLibraryMetadata(slug);
   let rows = fallbackDocumentRows(document);
   if (rows.length === 0) {
     const redirectUrl = await getLegacyDocumentRedirect(document.slug)
@@ -762,7 +775,9 @@ export async function getDocumentDetails(
     translations: {},
     banner: null,
     documents: rows,
-    effect_status: await getDocumentLibraryEffectStatus(slug) || getDocumentAcfText(document, 'hieu_luc'),
+    symbol: library.symbol || getDocumentAcfText(document, 'ky_hieu'),
+    issued_date_display: library.issued_date || getDocumentAcfText(document, 'ngay_ban_hanh'),
+    effect_status: library.effect_status || getDocumentAcfText(document, 'hieu_luc'),
     document_count: rows.length,
     redirect: { required: rows.length === 1, url: rows.length === 1 ? rows[0].file.url : '', status: rows.length === 1 ? 302 : null },
   };

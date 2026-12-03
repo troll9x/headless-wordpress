@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { formatDocumentIssuedDate } from '@/lib/utils/date';
 
 const tabs = [
   { slug: 'van-ban-cua-dang', label: 'Văn bản của Đảng' },
@@ -38,12 +39,6 @@ function status(value: string) {
   if (value === 'hethieuluc') return { text: 'Hết hiệu lực', className: 'bg-rose-50 text-rose-800 ring-rose-200' };
   if (value === 'chuacohieuluc') return { text: 'Chưa có hiệu lực', className: 'bg-amber-50 text-amber-800 ring-amber-200' };
   return null;
-}
-
-function displayDate(value: string) {
-  if (/^\d{8}$/.test(value)) return `${value.slice(6, 8)}/${value.slice(4, 6)}/${value.slice(0, 4)}`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
-  return value || '—';
 }
 
 function detailHref(url: string) {
@@ -152,7 +147,7 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
             <tbody className="divide-y divide-slate-100">
               {data.items.map(row => <tr key={row.id} className="align-top hover:bg-blue-50/50">
                 <td className="break-words px-5 py-5 font-semibold text-slate-800">{row.symbol || '—'}</td>
-                <td className="px-5 py-5 text-slate-600">{displayDate(row.issued_date)}</td>
+                <td className="px-5 py-5 text-slate-600">{formatDocumentIssuedDate(row.issued_date)}</td>
                 <td className="px-5 py-5"><Link href={detailHref(row.detail_url)} className="font-medium leading-relaxed text-slate-900 hover:text-blue-800 hover:underline">{row.title}</Link>
                   {row.sectors.length > 0 && <div className="mt-2 text-xs text-slate-500">{row.sectors.map(item => item.name).join(', ')}</div>}</td>
                 <td className="px-5 py-5">
@@ -166,7 +161,7 @@ export default function DocumentLibrary({ initial, category }: { initial: Librar
 
         <div className="divide-y divide-slate-100 md:hidden">
           {data.items.map(row => <article key={row.id} className="p-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span className="font-bold text-blue-800">{row.symbol || 'Văn bản'}</span><span>· {displayDate(row.issued_date)}</span></div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span className="font-bold text-blue-800">{row.symbol || 'Văn bản'}</span><span>· {formatDocumentIssuedDate(row.issued_date)}</span></div>
             <h2 className="mt-2 font-semibold leading-snug text-slate-900"><Link href={detailHref(row.detail_url)}>{row.title}</Link></h2>
             {row.sectors.length > 0 && <p className="mt-2 text-xs text-slate-500">{row.sectors.map(item => item.name).join(', ')}</p>}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
