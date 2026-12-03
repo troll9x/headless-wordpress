@@ -77,6 +77,7 @@ interface HeadlessDocumentArchiveItem {
   excerpt?: string;
   symbol?: string;
   issued_date_display?: string;
+  effect_status?: string;
   thumbnail?: {
     id?: number | null;
     url?: string;
@@ -124,6 +125,7 @@ export interface DocumentFileRow {
   symbol: string;
   issued_date: string | null;
   issued_date_display: string;
+  effect_status?: string;
   title: string;
   file: DocumentFileMedia;
 }
@@ -148,6 +150,9 @@ export interface DocumentDetailsData {
   } | null;
   documents: DocumentFileRow[];
   document_count: number;
+  symbol?: string;
+  issued_date_display?: string;
+  effect_status?: string;
   redirect: { required: boolean; url: string; status: number | null };
 }
 
@@ -401,6 +406,7 @@ function toDocumentArchiveItem(
     acf: {
       ngay_ban_hanh: item.issued_date_display ?? '',
       ky_hieu: item.symbol ?? '',
+      hieu_luc: item.effect_status ?? '',
       tai_len_tai_lieu: hasSingleFile ? [{ tai_lieu: fileUrl }] : [],
     },
     _embedded: { 'wp:featuredmedia': featuredMedia },
@@ -564,6 +570,16 @@ export function getDocumentAcfText(document: WPDocument, key: string): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
+export function getDocumentEffectLabel(value: string, locale: Locale): string {
+  const labels: Record<string, [string, string]> = {
+    conhieuluc: ['Còn hiệu lực', 'In effect'],
+    hethieuluc: ['Hết hiệu lực', 'Expired'],
+    chuacohieuluc: ['Chưa có hiệu lực', 'Not yet in effect'],
+  };
+  const label = labels[value.trim().toLowerCase()];
+  return label ? label[locale === 'en' ? 1 : 0] : value;
+}
+
 export function getDocumentFeaturedImage(document: WPDocument): WPMedia | null {
   const media = document._embedded?.['wp:featuredmedia']?.[0];
   return media && 'source_url' in media ? media : null;
@@ -624,6 +640,7 @@ function fallbackDocumentRows(document: WPDocument): DocumentFileRow[] {
       symbol,
       issued_date: null,
       issued_date_display: issuedDate,
+      effect_status: getDocumentAcfText(document, 'hieu_luc'),
       title: file.title || `Tài liệu ${index + 1}`,
       file,
     }];
@@ -670,6 +687,23 @@ async function getLegacyDocumentFileFromArchive(title: string): Promise<string |
   }
 }
 
+interface DocumentLibraryMetadata {
+  symbol?: string;
+  issued_date?: string;
+  effect_status?: string;
+}
+
+async function getDocumentLibraryMetadata(slug: string): Promise<DocumentLibraryMetadata> {
+  const url = buildWordPressRestUrl(WP_API_URL, `/headless/v1/document-library/item/${encodeURIComponent(slug)}`);
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return {};
+    return await response.json() as DocumentLibraryMetadata;
+  } catch {
+    return {};
+  }
+}
+
 /** Detail contract for the former single-tai-lieu.php template, with a core REST fallback. */
 export async function getDocumentDetails(
   slug: string,
@@ -686,7 +720,16 @@ export async function getDocumentDetails(
       next: { revalidate: REVALIDATE_POSTS, tags: [CACHE_TAGS.POSTS, `document-detail-${slug}-${locale}`] },
       signal: AbortSignal.timeout(10_000),
     });
-    if (response.ok) return await response.json() as DocumentDetailsData;
+    if (response.ok) {
+      const details = await response.json() as DocumentDetailsData;
+      const library = await getDocumentLibraryMetadata(slug);
+      return {
+        ...details,
+        symbol: library.symbol || details.symbol,
+        issued_date_display: library.issued_date || details.issued_date_display,
+        effect_status: library.effect_status || details.effect_status,
+      };
+    }
   } catch {
     // Continue with the core REST fallback below.
   }
@@ -699,6 +742,7 @@ export async function getDocumentDetails(
   const source = documents[0];
   if (!source) return null;
   const document = await enrichDocumentWithAcf(source, locale);
+  const library = await getDocumentLibraryMetadata(slug);
   let rows = fallbackDocumentRows(document);
   if (rows.length === 0) {
     const redirectUrl = await getLegacyDocumentRedirect(document.slug)
@@ -710,6 +754,7 @@ export async function getDocumentDetails(
         symbol: '',
         issued_date: null,
         issued_date_display: '',
+        effect_status: getDocumentAcfText(document, 'hieu_luc'),
         title: stripHtml(document.title.rendered),
         file,
       }];
@@ -730,6 +775,9 @@ export async function getDocumentDetails(
     translations: {},
     banner: null,
     documents: rows,
+    symbol: library.symbol || getDocumentAcfText(document, 'ky_hieu'),
+    issued_date_display: library.issued_date || getDocumentAcfText(document, 'ngay_ban_hanh'),
+    effect_status: library.effect_status || getDocumentAcfText(document, 'hieu_luc'),
     document_count: rows.length,
     redirect: { required: rows.length === 1, url: rows.length === 1 ? rows[0].file.url : '', status: rows.length === 1 ? 302 : null },
   };

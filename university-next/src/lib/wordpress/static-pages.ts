@@ -70,17 +70,31 @@ function extractFirstPanel(html: string, ids: string[]): string {
 }
 
 /** Read tab panels from the legacy page-builder shortcode stored by WordPress. */
-function extractShortcodeTabs(html: string): string[] {
+function extractShortcodeTabs(html: string, title?: string): string[] {
   const tabs: string[] = [];
-  const pattern = /\[tab\b[^\]]*\]([\s\S]*?)\[\/tab\s*\]/gi;
+  const pattern = /\[tab(?=\s|\])([^\]]*)\]([\s\S]*?)\[\/tab\s*\]/gi;
+  const normalizeTitle = (value: string) => value.replace(/[\s–—-]+/g, ' ').trim().toLowerCase();
+  const targetTitle = title ? normalizeTitle(title) : '';
   let match: RegExpExecArray | null;
 
   while ((match = pattern.exec(html)) !== null) {
-    const content = match[1].trim();
+    if (targetTitle) {
+      // WordPress may turn quotes in the shortcode attributes into typographic entities.
+      const attributes = stripHtml(match[1]).replace(/[“”]|&[lr]dquo;/gi, '"');
+      const tabTitle = attributes.match(/(?:^|\s)title\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if (normalizeTitle(tabTitle?.[1] ?? tabTitle?.[2] ?? '') !== targetTitle) continue;
+    }
+    const content = match[2].trim();
     if (content) tabs.push(content);
   }
 
   return tabs;
+}
+
+function extractOrganizationPanel(html: string, ids: string[], title: string): string {
+  return extractFirstPanel(html, ids)
+    || extractShortcodeTabs(html, title)[0]?.replace(/^<\/p>\s*|\s*<p>$/gi, '')
+    || '';
 }
 
 function cleanCmsHtml(html: string, locale: Locale): string {
@@ -162,16 +176,18 @@ export async function getOrganizationStaticSections(
     'tab_cac-khoa-trung-tam',
     'cac-khoa-trung-tam',
   ]);
-  const administrativeHtml = extractFirstPanel(
+  const administrativeHtml = extractOrganizationPanel(
     html,
     locale === 'en'
       ? ['tab_departments---centers']
       : ['tab_các-phòng---trung-tâm', 'tab_cac-phong---trung-tam'],
+    locale === 'en' ? 'Departments – Centers' : 'Các phòng – trung tâm',
   );
-  const scienceHtml = extractFirstPanel(html, [
-    'tab_cac_don_vi_khcn',
-    'tab_các_đơn_vị_khcn',
-  ]);
+  const scienceHtml = extractOrganizationPanel(
+    html,
+    ['tab_cac_don_vi_khcn', 'tab_các_đơn_vị_khcn'],
+    locale === 'en' ? 'Science and Technology Units' : 'Các đơn vị KHCN',
+  );
 
   return {
     trainingHtml: cleanCmsHtml(trainingHtml, locale),

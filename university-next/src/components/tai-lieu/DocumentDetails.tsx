@@ -4,7 +4,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDownload, faFileArrowDown } from '@fortawesome/free-solid-svg-icons';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import { getHomePath } from '@/constants/duong-dan';
-import type { DocumentDetailsData } from '@/lib/wordpress/documents';
+import { formatDocumentIssuedDate } from '@/lib/utils/date';
+import { getDocumentEffectLabel, type DocumentDetailsData } from '@/lib/wordpress/documents';
 import type { Locale } from '@/types/ngon-ngu';
 
 export default function DocumentDetails({ data, locale }: { data: DocumentDetailsData; locale: Locale }) {
@@ -44,6 +45,9 @@ export default function DocumentDetails({ data, locale }: { data: DocumentDetail
           </span>
           <h1 className="max-w-5xl font-heading text-2xl font-extrabold uppercase leading-tight text-[#0118d8] sm:text-3xl">{data.title}</h1>
           {data.excerpt && <p className="max-w-3xl leading-7 text-slate-600">{data.excerpt}</p>}
+          {data.effect_status && <p className="text-sm font-medium text-slate-700">
+            {isEn ? 'Status' : 'Hiệu lực'}: {getDocumentEffectLabel(data.effect_status, locale)}
+          </p>}
         </div>
 
         {data.documents.length > 0 ? (
@@ -61,8 +65,8 @@ export default function DocumentDetails({ data, locale }: { data: DocumentDetail
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {data.documents.map((document) => (
                     <tr key={`${document.index}-${document.file.url}`} className="transition hover:bg-blue-50/60">
-                      <td className="px-5 py-4 font-semibold text-slate-700">{document.symbol || '—'}</td>
-                      <td className="px-5 py-4 text-slate-600">{document.issued_date_display || document.issued_date || '—'}</td>
+                      <td className="px-5 py-4 font-semibold text-slate-700">{document.symbol || data.symbol || '—'}</td>
+                      <td className="px-5 py-4 text-slate-600">{formatDocumentIssuedDate(document.issued_date_display || document.issued_date || data.issued_date_display)}</td>
                       <td className="px-5 py-4">
                         <a href={document.file.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0118d8] hover:text-[#136aa0] hover:underline">{document.title}</a>
                       </td>
@@ -79,6 +83,9 @@ export default function DocumentDetails({ data, locale }: { data: DocumentDetail
           </div>
         ) : (
           <div className="rounded-xl bg-slate-50 px-5 py-10 text-center">
+            {data.issued_date_display && <p className="mb-2 text-sm text-slate-600">
+              {isEn ? 'Issued date' : 'Ngày ban hành'}: {formatDocumentIssuedDate(data.issued_date_display)}
+            </p>}
             <p className="font-semibold text-slate-600">{isEn ? 'No downloadable files were found.' : 'Không tìm thấy tệp tài liệu.'}</p>
             <Link href={archivePath} className="mt-4 inline-flex font-semibold text-[#0118d8] hover:underline">{isEn ? 'Back to documents' : 'Quay lại kho tài liệu'}</Link>
           </div>
