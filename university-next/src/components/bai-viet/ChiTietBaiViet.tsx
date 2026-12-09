@@ -30,7 +30,6 @@ import type { Locale } from '@/types/ngon-ngu';
 import type {
   CategorySidebarData,
   CategoryBannerData,
-  WPAuthor,
   WPCategory,
   WPMedia,
   WPPost,
@@ -98,11 +97,6 @@ function getTerms(post: WPPost): Array<WPCategory | WPTag> {
   return (post._embedded?.['wp:term'] ?? [])
     .flat()
     .filter((term): term is WPCategory | WPTag => !('code' in term));
-}
-
-function getAuthor(post: WPPost): WPAuthor | null {
-  const author = post._embedded?.author?.[0];
-  return author && 'name' in author ? author : null;
 }
 
 function getApplicationUrl(post: WPPost): string | null {
@@ -224,10 +218,6 @@ export default function ChiTietBaiViet({
   const terms = getTerms(post);
   const categories = terms.filter((term) => term.taxonomy === 'category');
   const tags = terms.filter((term) => term.taxonomy === 'post_tag');
-  const author = getAuthor(post);
-  const authorAvatar = author?.avatar_urls?.['96']?.trim() || author?.avatar_urls?.['48']?.trim();
-  const authorDescription = author?.description?.trim();
-  const hasCompleteAuthorProfile = Boolean(authorAvatar && authorDescription);
   const titleText = stripHtml(post.title.rendered);
   const isEn = locale === 'en';
   const isRecruitment = categories.some((category) => category.slug === 'thong-tin-tuyen-dung');
@@ -268,12 +258,6 @@ export default function ChiTietBaiViet({
 
           <div className="mt-4 flex flex-col items-center gap-x-4 gap-y-1 text-sm text-slate-500 sm:flex-row sm:flex-wrap sm:justify-center">
             <time dateTime={toISODate(post.date)}>{formatDate(post.date, locale)}</time>
-            {author && hasCompleteAuthorProfile && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{author.name}</span>
-              </>
-            )}
           </div>
 
 
@@ -319,26 +303,6 @@ export default function ChiTietBaiViet({
                 {isEn ? 'Apply now' : 'Ứng Tuyển Ngay'}
               </a>
             </div>
-          )}
-
-          {author && (
-            authorAvatar && authorDescription ? (
-              <section className="mt-10 flex items-start gap-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                <Image
-                  src={authorAvatar}
-                  alt={author.name}
-                  width={90}
-                  height={90}
-                  className="h-[90px] w-[90px] shrink-0 rounded-full object-cover"
-                />
-                <div className="min-w-0">
-                  <h5 className="font-bold uppercase text-slate-900">{author.name}</h5>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{authorDescription}</p>
-                </div>
-              </section>
-            ) : (
-              <p className="mt-10 text-right text-sm font-semibold text-slate-700">{author.name}</p>
-            )
           )}
 
           <div className="my-8 flex justify-center border-y border-slate-100 py-6">
