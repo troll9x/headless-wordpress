@@ -14,7 +14,7 @@ export const ROUTES = {
   en: {
     home: '/en',
     news: '/en/news',
-    about: '/en/about',
+    about: '/en/introduction',
     admission: '/en/admission',
     training: '/en/education',
     research: '/en/research',
