@@ -81,18 +81,19 @@ interface HeadlessMenuItem {
 }
 
 interface HeadlessMenuResponse {
+  lang?: string;
   items?: HeadlessMenuItem[];
-  data?: { items?: HeadlessMenuItem[] };
+  data?: { lang?: string; items?: HeadlessMenuItem[] };
 }
 
-function getHeadlessItems(payload: unknown): HeadlessMenuItem[] {
+function getHeadlessItems(payload: unknown, locale: Locale): HeadlessMenuItem[] {
   if (Array.isArray(payload)) return payload as HeadlessMenuItem[];
   if (!payload || typeof payload !== 'object') return [];
 
   const response = payload as HeadlessMenuResponse;
-  if (Array.isArray(response.items)) return response.items;
-  if (Array.isArray(response.data?.items)) return response.data.items;
-  return [];
+  const menu = Array.isArray(response.items) ? response : response.data;
+  if (menu?.lang !== undefined && menu.lang !== locale) return [];
+  return Array.isArray(menu?.items) ? menu.items : [];
 }
 
 function normalizeHeadlessItems(rawItems: HeadlessMenuItem[]): WPMenuItem[] {
@@ -141,33 +142,27 @@ function normalizeHeadlessItems(rawItems: HeadlessMenuItem[]): WPMenuItem[] {
   return normalized;
 }
 
-async function getHeadlessMenuTree(
+export async function getLocalizedMenuTree(
   slugOrLocation: string,
   locale: Locale,
 ): Promise<WPMenuItemWithChildren[]> {
-  const fetchMenu = async (includeLanguage: boolean) => {
+  try {
     const url = buildWordPressRestUrl(WP_API_URL, '/headless/v1/menus', {
       location: slugOrLocation,
-      lang: includeLanguage ? locale : undefined,
+      lang: locale,
     });
 
-    return fetch(url, {
+    const response = await fetch(url, {
       headers: { Accept: 'application/json' },
       next: {
         revalidate: REVALIDATE_MENUS,
-        tags: [...TAGS, `menu-${slugOrLocation}-${locale}${includeLanguage ? '' : '-default'}`],
+        tags: [...TAGS, `menu-${slugOrLocation}-${locale}`],
       },
       signal: AbortSignal.timeout(10_000),
     });
-  };
-
-  try {
-    // The current TLU endpoint resolves VI only without a lang parameter.
-    // EN keeps the language parameter so it can start working independently.
-    const response = await fetchMenu(locale !== 'vi');
 
     if (!response.ok) return [];
-    const items = getHeadlessItems(await response.json());
+    const items = getHeadlessItems(await response.json(), locale);
     const normalized = normalizeHeadlessItems(items);
     const itemIds = new Set(normalized.map(item => item.id));
     // Do not promote children to the top bar when the CMS omits a parent item.
@@ -214,7 +209,7 @@ export async function getMenuTree(
   slugOrLocation: string,
   locale: Locale = 'vi',
 ): Promise<WPMenuItemWithChildren[]> {
-  const headlessMenu = await getHeadlessMenuTree(slugOrLocation, locale);
+  const headlessMenu = await getLocalizedMenuTree(slugOrLocation, locale);
   if (headlessMenu.length > 0) return headlessMenu;
 
   try {

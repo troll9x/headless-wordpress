@@ -1,6 +1,6 @@
 import NavShell from '@/components/layout/NavShell';
 import { getFallbackPrimaryMenu } from '@/components/layout/fallbackMenus';
-import { getMenuTree } from '@/lib/api/menus';
+import { getLocalizedMenuTree } from '@/lib/api/menus';
 import type { SiteLogos } from '@/lib/wordpress/site-logo';
 
 /**
@@ -13,8 +13,8 @@ import type { SiteLogos } from '@/lib/wordpress/site-logo';
  */
 export default async function Header({ logos }: { logos: SiteLogos | null }) {
   const [cmsVi, cmsEn] = await Promise.all([
-    getMenuTree('primary', 'vi'),
-    getMenuTree('primary', 'en'),
+    getLocalizedMenuTree('primary', 'vi'),
+    getLocalizedMenuTree('primary', 'en'),
   ]);
   const primaryItemsVi = cmsVi.length ? cmsVi : getFallbackPrimaryMenu('vi');
   const primaryItemsEn = cmsEn.length ? cmsEn : getFallbackPrimaryMenu('en');
