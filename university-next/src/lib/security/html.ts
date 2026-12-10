@@ -108,7 +108,30 @@ const inlineOptions: sanitizeHtml.IOptions = {
   enforceHtmlBoundary: true,
 };
 
+const uploadHosts = new Set(['cms.tlu.edu.vn', 'tlu.edu.vn', 'www.tlu.edu.vn']);
+const strayUrlQuotes = /^(?:(?:["']|&(?:quot|apos|#0*(?:34|39)|#x0*(?:22|27));|%2[27])\s*)+|(?:\s*(?:["']|&(?:quot|apos|#0*(?:34|39)|#x0*(?:22|27));|%2[27]))+$/gi;
+
+function normalizeWordPressUploadUrl(value: string): string | null {
+  // Editor imports sometimes wrap the URL in stray quotes and omit the scheme.
+  const candidate = value.trim().replace(strayUrlQuotes, '');
+  if (!/^(?:https?:)?\/\/[^/]/i.test(candidate)) return null;
+
+  try {
+    const url = new URL(candidate, 'https://cms.tlu.edu.vn');
+    if (!uploadHosts.has(url.hostname) || url.port || url.username || url.password
+      || !url.pathname.startsWith('/wp-content/uploads/')) return null;
+
+    url.protocol = 'https:';
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function resolveMediaUrl(value: string, mediaBaseUrl: string): string {
+  const upload = normalizeWordPressUploadUrl(value);
+  if (upload) return upload;
+
   const url = value.trim();
   if (!url || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(url)) return value;
 

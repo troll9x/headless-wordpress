@@ -691,6 +691,31 @@ interface DocumentLibraryMetadata {
   symbol?: string;
   issued_date?: string;
   effect_status?: string;
+  files?: Array<{ url: string; title: string }>;
+}
+
+function documentLibraryFileRows(library: DocumentLibraryMetadata): DocumentFileRow[] {
+  if (!Array.isArray(library.files)) return [];
+
+  return library.files.flatMap((entry, index) => {
+    const file = normalizeDocumentFile(entry?.url);
+    if (!file) return [];
+
+    return [{
+      index,
+      symbol: library.symbol ?? '',
+      issued_date: null,
+      issued_date_display: library.issued_date ?? '',
+      effect_status: library.effect_status,
+      title: entry.title?.trim() || file.url.split('/').pop() || file.url,
+      file,
+    }];
+  });
+}
+
+function documentRedirect(rows: DocumentFileRow[]): DocumentDetailsData['redirect'] {
+  if (rows.length !== 1) return { required: false, url: '', status: null };
+  return { required: true, url: rows[0].file.url, status: 302 };
 }
 
 async function getDocumentLibraryMetadata(slug: string): Promise<DocumentLibraryMetadata> {
@@ -722,13 +747,21 @@ export async function getDocumentDetails(
     });
     if (response.ok) {
       const details = await response.json() as DocumentDetailsData;
-      const library = await getDocumentLibraryMetadata(slug);
-      return {
-        ...details,
-        symbol: library.symbol || details.symbol,
-        issued_date_display: library.issued_date || details.issued_date_display,
-        effect_status: library.effect_status || details.effect_status,
-      };
+      if (Array.isArray(details.documents)) {
+        const library = await getDocumentLibraryMetadata(slug);
+        const fallbackRows = details.documents.length === 0 ? documentLibraryFileRows(library) : [];
+        return {
+          ...details,
+          ...(fallbackRows.length > 0 && {
+            documents: fallbackRows,
+            document_count: fallbackRows.length,
+            redirect: documentRedirect(fallbackRows),
+          }),
+          symbol: library.symbol || details.symbol,
+          issued_date_display: library.issued_date || details.issued_date_display,
+          effect_status: library.effect_status || details.effect_status,
+        };
+      }
     }
   } catch {
     // Continue with the core REST fallback below.
@@ -741,9 +774,12 @@ export async function getDocumentDetails(
   }).catch(() => []);
   const source = documents[0];
   if (!source) return null;
-  const document = await enrichDocumentWithAcf(source, locale);
-  const library = await getDocumentLibraryMetadata(slug);
+  const [document, library] = await Promise.all([
+    enrichDocumentWithAcf(source, locale),
+    getDocumentLibraryMetadata(slug),
+  ]);
   let rows = fallbackDocumentRows(document);
+  if (rows.length === 0) rows = documentLibraryFileRows(library);
   if (rows.length === 0) {
     const redirectUrl = await getLegacyDocumentRedirect(document.slug)
       ?? await getLegacyDocumentFileFromArchive(document.title.rendered);
@@ -779,6 +815,6 @@ export async function getDocumentDetails(
     issued_date_display: library.issued_date || getDocumentAcfText(document, 'ngay_ban_hanh'),
     effect_status: library.effect_status || getDocumentAcfText(document, 'hieu_luc'),
     document_count: rows.length,
-    redirect: { required: rows.length === 1, url: rows.length === 1 ? rows[0].file.url : '', status: rows.length === 1 ? 302 : null },
+    redirect: documentRedirect(rows),
   };
 }
